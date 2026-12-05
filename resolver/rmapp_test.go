@@ -1,7 +1,6 @@
 package resolver
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -9,25 +8,11 @@ import (
 
 	"github.com/alewtschuk/rmapp/deleter"
 	"github.com/alewtschuk/rmapp/finder"
+	"github.com/alewtschuk/rmapp/internal/testapp"
 	"github.com/alewtschuk/rmapp/options"
 )
 
 // --- Test Helpers ---
-
-// makeTestFiles creates n temporary files for testing.
-func makeTestFiles(t *testing.T, n int, namePattern string) []string {
-	t.Helper()
-	var paths []string
-	for i := 0; i < n; i++ {
-		tmp, err := os.CreateTemp("", fmt.Sprintf("%s-%d-*", namePattern, i))
-		if err != nil {
-			t.Fatalf("Failed to create temp file: %v", err)
-		}
-		tmp.Close()
-		paths = append(paths, tmp.Name())
-	}
-	return paths
-}
 
 // assertSlicesEqual checks if two string slices are equal, ignoring order.
 func assertSlicesEqual(t *testing.T, expected, actual []string) {
@@ -163,36 +148,6 @@ func TestLookupBundleID(t *testing.T) {
 
 // --- Component Tests ---
 
-func TestDeleterModes(t *testing.T) {
-	tests := []struct {
-		name     string
-		isUnsafe bool
-	}{
-		{"SafeMode (Trash)", false},
-		{"UnsafeMode (Delete)", true},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			// Note: The SafeMode test will move temporary files to the system's Trash.
-			filesToDelete := makeTestFiles(t, 3, "test-deleter")
-			opts := options.Options{Mode: tc.isUnsafe}
-			d := deleter.NewDeleter(filesToDelete, nil, opts)
-
-			if err := d.Delete(); err != nil {
-				t.Fatalf("Delete failed: %v", err)
-			}
-
-			// Check that files are gone from their original locations in both modes.
-			for _, path := range filesToDelete {
-				if _, err := os.Stat(path); !os.IsNotExist(err) {
-					t.Errorf("Expected file %s to be gone from original location, but it still exists", path)
-				}
-			}
-		})
-	}
-}
-
 // TestFinder_FindsHomeDirFiles tests the finder's ability to discover files in a controlled environment.
 func TestFinder_FindsHomeDirFiles(t *testing.T) {
 	// --- Test Setup ---
@@ -250,4 +205,62 @@ func TestFinder_BundleOnlyFlag(t *testing.T) {
 	finder := finder.NewFinder(appName, bundleID, opts)
 
 	assertSlicesEqual(t, expectedPaths, finder.MatchedPaths)
+}
+
+// Finds and removes a simulated app end to end, in both trash and force modes
+//
+// HOME points at the simulated app's isolated dir so every match is created
+// there. Every match is checked to be inside that dir before anything is
+// removed, and anything trashed is removed from the Trash when the test ends
+func TestRemoveSimulatedApp(t *testing.T) {
+	tests := []struct {
+		name  string
+		force bool
+	}{
+		{"Trash", false},
+		{"Force", true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := testapp.New(t, "Remove")
+			t.Setenv("HOME", app.Dir)
+
+			support := filepath.Join(app.Dir, "Library", "Application Support", app.Name, "state.json")
+			caches := filepath.Join(app.Dir, "Library", "Caches", app.BundleID, "cache.db")
+			prefs := filepath.Join(app.Dir, "Library", "Preferences", app.BundleID+".plist")
+			for _, path := range []string{support, caches, prefs} {
+				testapp.WriteFile(t, path, "data")
+			}
+			want := []string{
+				app.Path,
+				filepath.Dir(support),
+				filepath.Dir(caches),
+				prefs,
+			}
+
+			opts := options.Options{Mode: tc.force}
+			f := finder.NewFinder(app.Name, app.BundleID, opts)
+			assertSlicesEqual(t, want, f.MatchedPaths)
+			app.RequireIsolated(t, f.MatchedPaths)
+
+			d := deleter.NewDeleter(f.MatchedPaths, f.MatchedSizes, opts)
+			err := d.Delete()
+			app.CleanupTrash(t, d.TrashedPaths())
+			if err != nil {
+				t.Fatalf("Delete failed: %v", err)
+			}
+
+			for _, path := range want {
+				if _, err := os.Lstat(path); !os.IsNotExist(err) {
+					t.Errorf("%s still exists after Delete", path)
+				}
+			}
+			if trashed := len(d.TrashedPaths()); tc.force && trashed != 0 {
+				t.Errorf("force mode trashed %d paths, want 0", trashed)
+			} else if !tc.force && trashed != len(want) {
+				t.Errorf("trash mode trashed %d paths, want %d", trashed, len(want))
+			}
+		})
+	}
 }

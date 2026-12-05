@@ -20,6 +20,13 @@ type Deleter struct {
 	matches []string
 	sizes   map[string]int64 // sizes found by the finder, measured here if missing
 	opts    options.Options
+	trashed *trashLog // where each trashed match now lives in the Trash
+}
+
+// Records the Trash location of each match trashed natively
+type trashLog struct {
+	mu    sync.Mutex
+	paths map[string]string // original path -> path in the Trash
 }
 
 // Creates and returns the Deleter
@@ -28,6 +35,7 @@ func NewDeleter(matches []string, sizes map[string]int64, opts options.Options) 
 		matches: matches,
 		sizes:   sizes,
 		opts:    opts,
+		trashed: &trashLog{paths: map[string]string{}},
 	}
 }
 
@@ -56,7 +64,7 @@ func (d *Deleter) Delete() error {
 		totalSize += size
 	}
 
-	log.Println("\n")
+	log.Print("\n\n")
 
 	switch d.opts.Mode {
 	case false: // default trashing behavior
@@ -80,7 +88,10 @@ func (d *Deleter) Delete() error {
 				}
 
 				// Try standard, non-privileged trash first
-				if success := darwin.MoveFileToTrash(path); success {
+				if trashPath, success := darwin.TrashItem(path); success {
+					d.trashed.mu.Lock()
+					d.trashed.paths[path] = trashPath
+					d.trashed.mu.Unlock()
 					log.Printf("Successfully moved %s to Trash 🗑️\n", pfmt.ApplyColor(path, 3))
 				} else {
 					// Assume elevated permissions if fails
@@ -138,6 +149,20 @@ func (d *Deleter) Delete() error {
 	fmt.Printf("Total: %s has been freed\n\n", finder.FormatSize(totalSize))
 
 	return nil
+}
+
+// Returns the Trash location of each match the last Delete trashed natively,
+// keyed by original path. Matches trashed through the privileged osascript
+// fallback are not included as Finder does not report their location
+func (d *Deleter) TrashedPaths() map[string]string {
+	d.trashed.mu.Lock()
+	defer d.trashed.mu.Unlock()
+
+	paths := make(map[string]string, len(d.trashed.paths))
+	for original, trashPath := range d.trashed.paths {
+		paths[original] = trashPath
+	}
+	return paths
 }
 
 // Checks if file/directory exists

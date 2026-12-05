@@ -251,7 +251,7 @@ func (f *Finder) FindMatches(appName, bundleID string, opts options.Options) ([]
 		sizesWg.Add(1)
 		go func(path string) {
 			defer sizesWg.Done()
-			size := getSize(path, opts)
+			size := GetSize(path, opts)
 			sizesMu.Lock()
 			sizes[path] = size
 			sizesMu.Unlock()

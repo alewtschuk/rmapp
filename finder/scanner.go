@@ -113,8 +113,8 @@ func (f *Finder) FindAppFiles(rootPath string, ctx ScanContext, opts options.Opt
 	}
 }
 
-// Recursively walks filepath and sums up full logical sizes of the files in the dir
-func getLogicalSize(path string) int64 {
+// GetLogicalSize recursively walks filepath and sums up full logical sizes of the files in the dir
+func GetLogicalSize(path string) int64 {
 	var size int64
 	filepath.Walk(path, func(_ string, info fs.FileInfo, err error) error {
 		if err == nil {
@@ -126,10 +126,10 @@ func getLogicalSize(path string) int64 {
 	return size
 }
 
-// Gets the size in bytes of the path, logical or on disk depending on opts
-func getSize(path string, opts options.Options) int64 {
+// GetSize gets the size in bytes of the path, logical or on disk depending on opts
+func GetSize(path string, opts options.Options) int64 {
 	if opts.Logical {
-		return getLogicalSize(path)
+		return GetLogicalSize(path)
 	}
 	return GetDiskSize(path)
 }

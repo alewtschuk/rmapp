@@ -32,7 +32,8 @@ in your system, securely, with file size reporting, and default safe trashing. N
 - 🗑️ Deletes files safely via trashing through native MacOS APIs
 - 💥 Allows for complete unsafe deletion via `--force`
 - 📂 Preview the size of and the discovered files via `--peek`
-- 💾 Can choose to view files with logical or disk size values
+- 📋 List installed applications with their version, size and last used date via `--list`
+- 💾 Can choose to view files with logical or disk size values via `--logical`
 - 📦 Can remove just the bundle via `--bundle`
 - 📊 Can check application size via `--size`
 - 💻 Built natively in Go for MacOS with Objective-C interop

@@ -34,19 +34,34 @@ var (
 	versionOpt   bool
 	isSize       bool
 	isBundleOnly bool
+	isList       bool
 )
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
-	Use:   "rmapp app_name",
+	Use:   "rmapp app_name | --list",
 	Short: "Removes specified macOS apps and thier associated files",
 	Long: banner + `        
 
 rmapp is a macOS app removal tool for command line and power users.
 It deletes both standard .app bundles and associated files stored elsewhere
 in your system, securely, with file size reporting, and default safe trashing.`,
-	Args: cobra.MinimumNArgs(1), // Set minimum required args to 1 (app to remove)
+	Args: func(cmd *cobra.Command, args []string) error {
+		// Listing takes no app, every other mode requires the app to act on
+		if isList {
+			if len(args) > 0 {
+				return fmt.Errorf("'--list' does not take an app name, got %q", args)
+			}
+			return nil
+		}
+		return cobra.MinimumNArgs(1)(cmd, args)
+	},
 	Run: func(cmd *cobra.Command, args []string) {
+		if isList {
+			listApps()
+			return
+		}
+
 		// Check if we're dealing with multiple arguments that might be an unquoted app name
 		if len(args) > 1 {
 			// Get the flags separately - any argument starting with '-'
@@ -138,6 +153,17 @@ func Execute() {
 	}
 }
 
+// Prints the removable applications and their metadata
+func listApps() {
+	opts := options.Options{Logical: isLogical, List: true}
+	apps, err := resolver.ListApps(opts)
+	if err != nil {
+		fmt.Println(pfmt.ApplyColor("[rmapp] Error listing applications: "+err.Error(), 9))
+		os.Exit(1)
+	}
+	resolver.ReportApps(os.Stdout, apps, opts)
+}
+
 // Helper function to join strings with spaces
 func joinWithSpaces(parts []string) string {
 	result := ""
@@ -168,7 +194,8 @@ func init() {
 	)
 	rootCmd.Flags().BoolVarP(&isVerbose, "verbose", "v", false, "Show detailed output")
 	rootCmd.Flags().BoolVarP(&isPeek, "peek", "p", false, "Peek matched files")
-	rootCmd.Flags().BoolVarP(&isLogical, "logical", "l", false, "Show logical file size")
+	rootCmd.Flags().BoolVarP(&isLogical, "logical", "L", false, "Show logical file size instead of disk usage. Used with '--peek', '--size' or '--list'")
+	rootCmd.Flags().BoolVarP(&isList, "list", "l", false, "List installed applications with their version, size and last used date")
 	rootCmd.Flags().BoolVar(&versionOpt, "version", false, "Show rmapp version")
 	rootCmd.Flags().BoolVarP(&isSize, "size", "s", false, "Show the total size of the application's data")
 	rootCmd.Flags().BoolVarP(&isBundleOnly, "bundle", "b", false, "Removes only the Bundle ID. Equivalent to dragging to trash")
@@ -202,8 +229,13 @@ func checkArgs() {
 		os.Exit(0)
 	}
 
-	if !(isPeek || isSize) && isLogical {
-		pfmt.Printcln("[rmapp] Incompatible args '--logical' must be used in '--peek' context. Please run again with '--peek' enabled...", 9)
+	if !(isPeek || isSize || isList) && isLogical {
+		pfmt.Printcln("[rmapp] Incompatible args '--logical' must be used with '--peek', '--size' or '--list'. Please run again with one enabled...", 9)
+		os.Exit(0)
+	}
+
+	if isList && (isForce || isPeek || isSize || isBundleOnly) {
+		pfmt.Printcln("[rmapp] Incompatible args '--list' cannot be used with '--force', '--peek', '--size' or '--bundle'. Please run again with '--list' alone...", 9)
 		os.Exit(0)
 	}
 
@@ -228,7 +260,7 @@ func checkArgs() {
 	}
 
 	//-v or --version
-	if versionOpt && (isForce || isPeek || isSize || isLogical || isVerbose) {
+	if versionOpt && (isForce || isPeek || isSize || isLogical || isVerbose || isList || isBundleOnly) {
 		fmt.Println(pfmt.ApplyColor("[rmapp] Incompatible args '--version' cannot be used with other flags", 9))
 		os.Exit(0)
 	}
