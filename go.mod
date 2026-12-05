@@ -1,6 +1,6 @@
 module github.com/alewtschuk/rmapp
 
-go 1.24.2
+go 1.27.4
 
 require (
 	github.com/alewtschuk/pfmt v0.0.0-20250222224735-8483e19c9953
